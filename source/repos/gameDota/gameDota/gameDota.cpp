@@ -3,6 +3,7 @@
 #include <vector>
 #include <memory>
 #include <stdexcept>
+#include <fstream>
 #include <Windows.h>
 #pragma execution_character_set("utf-8")
 
@@ -35,9 +36,11 @@ public:
     bool getIsDefending() const { return isDefending; }
 
     void setDefending(bool value) { isDefending = value; }
+    void setHp(int value) { hp = value; }
     bool isAlive() const { return hp > 0; }
 
     virtual int attack() = 0;
+    virtual std::string getClassName() const = 0;
 
     virtual void takeDamage(int realDamage) {
         if (realDamage < 0) {
@@ -57,9 +60,23 @@ public:
         std::cout << name << " HP: " << hp << "/" << maxHp << " Атака: " << attackPower << " Защита: " << defense;
     }
 
-    virtual std::string getClassName() const = 0;
-
     void resetDefending() { isDefending = false; }
+
+    virtual void save(std::ostream& out) const {
+        out << getClassName() << "\n";
+        out << name << "\n";
+        out << hp << "\n";
+        out << maxHp << "\n";
+        out << attackPower << "\n";
+        out << defense << "\n";
+        out << isDefending << "\n";
+    }
+
+    virtual void load(std::istream& in) {
+        std::getline(in, name);
+        in >> hp >> maxHp >> attackPower >> defense >> isDefending;
+        in.ignore(10000, '\n');
+    }
 };
 
 class Archer : public Hero {
@@ -116,6 +133,65 @@ int readInt(std::string prompt) {
         std::cin.ignore(10000, '\n');
         return value;
     }
+}
+
+const std::string SAVE_FILE = "savegame.txt";
+
+void saveGame(std::shared_ptr<Hero> player, std::shared_ptr<Hero> enemy, int round) {
+    std::ofstream out(SAVE_FILE);
+    if (!out.is_open()) {
+        std::cout << "Не удалось открыть файл для сохранения\n";
+        return;
+    }
+    out << round << "\n";
+    player->save(out);
+    enemy->save(out);
+    out.close();
+    std::cout << "Игра сохранена в файл " << SAVE_FILE << "\n";
+}
+
+bool loadGame(std::shared_ptr<Hero>& player, std::shared_ptr<Hero>& enemy, int& round) {
+    std::ifstream in(SAVE_FILE);
+    if (!in.is_open()) {
+        std::cout << "Файл сохранения не найден\n";
+        return false;
+    }
+
+    in >> round;
+    in.ignore(10000, '\n');
+
+    auto loadHero = [&in]() -> std::shared_ptr<Hero> {
+        std::string className;
+        std::getline(in, className);
+
+        std::shared_ptr<Hero> h;
+        if (className == "Лучник") {
+            h = std::make_shared<Archer>("");
+        }
+        else if (className == "Воин") {
+            h = std::make_shared<Warrior>("");
+        }
+        else if (className == "Маг") {
+            h = std::make_shared<Mage>("");
+        }
+        else {
+            return nullptr;
+        }
+
+        h->load(in);
+        return h;
+        };
+
+    player = loadHero();
+    enemy = loadHero();
+
+    if (player == nullptr || enemy == nullptr) {
+        std::cout << "Ошибка чтения сохранения\n";
+        return false;
+    }
+
+    std::cout << "Игра загружена. Раунд " << round << "\n";
+    return true;
 }
 
 std::shared_ptr<Hero> selectHero() {
@@ -196,64 +272,67 @@ int calcDamage(std::shared_ptr<Hero> attacker, std::shared_ptr<Hero> target) {
     }
 }
 
-void battle(std::shared_ptr<Hero> player, std::shared_ptr<Hero> enemy) {
-    std::cout << "\nНачало боя\n";
+void battle(std::shared_ptr<Hero> player, std::shared_ptr<Hero> enemy, int& round) {
+    std::cout << "\nНачало боя (раунд " << round << ")\n";
     std::cout << "Вы: ";
-    (*player).print();
-    std::cout << "\n";
-    std::cout << "Противник: ";
-    (*enemy).print();
+    player->print();
+    std::cout << "\nПротивник: ";
+    enemy->print();
     std::cout << "\n\n";
 
-    int round = 1;
-
-    while ((*player).isAlive() && (*enemy).isAlive()) {
+    while (player->isAlive() && enemy->isAlive()) {
         std::cout << "\nРаунд " << round << "\n";
-        std::cout << "Вы: HP " << (*player).getHp() << "/" << (*player).getMaxHp();
-        std::cout << "   Противник: HP " << (*enemy).getHp() << "/" << (*enemy).getMaxHp() << "\n";
+        std::cout << "Вы: HP " << player->getHp() << "/" << player->getMaxHp();
+        std::cout << "   Противник: HP " << enemy->getHp() << "/" << enemy->getMaxHp() << "\n";
 
         std::cout << "\nВаш ход:\n";
         std::cout << "1. Атака\n";
         std::cout << "2. Защита\n";
+        std::cout << "3. Сохранить игру\n";
 
         int action = 0;
         while (action != 1 && action != 2) {
             action = readInt("Действие: ");
 
             if (action == 1) {
-                (*player).attack();
+                player->attack();
                 int dmg = calcDamage(player, enemy);
-                std::cout << (*player).getName() << " наносит " << dmg << " урона!\n";
-                (*enemy).takeDamage(dmg);
+                std::cout << player->getName() << " наносит " << dmg << " урона!\n";
+                enemy->takeDamage(dmg);
             }
             else if (action == 2) {
-                (*player).setDefending(true);
-                std::cout << (*player).getName() << " Защита\n";
+                player->setDefending(true);
+                std::cout << player->getName() << " Защита\n";
+            }
+            else if (action == 3) {
+                saveGame(player, enemy, round);
+                std::cout << "Продолжайте бой.\n";
+                action = 0;
             }
             else {
                 std::cout << "Выберите число\n";
             }
         }
 
-        if (!(*enemy).isAlive()) {
+        if (!enemy->isAlive()) {
             break;
         }
 
         std::cout << "\nХод противника:\n";
-        (*enemy).attack();
+        enemy->attack();
         int enemyDmg = calcDamage(enemy, player);
-        std::cout << (*enemy).getName() << " наносит " << enemyDmg << " урона!\n";
-        (*player).takeDamage(enemyDmg);
+        std::cout << enemy->getName() << " наносит " << enemyDmg << " урона!\n";
+        player->takeDamage(enemyDmg);
 
-        (*player).resetDefending();
-        (*enemy).resetDefending();
+        player->resetDefending();
+        enemy->resetDefending();
 
         round = round + 1;
     }
 
     std::cout << "\nБой окончен.\n";
 
-    if ((*player).isAlive()) {
+    if (player->isAlive()) {
         std::cout << "Победа!\n";
     }
     else {
@@ -274,7 +353,8 @@ int main() {
     firstdata();
 
     while (true) {
-        std::cout << "1. Выбрать персонажа и начать бой\n";
+        std::cout << "\n1. Выбрать персонажа и начать бой\n";
+        std::cout << "2. Загрузить игру\n";
         std::cout << "0. Выход\n";
         int choice = readInt("Выбор: ");
 
@@ -282,10 +362,24 @@ int main() {
             try {
                 std::shared_ptr<Hero> player = selectHero();
                 std::shared_ptr<Hero> enemy = selectEnemy();
-                battle(player, enemy);
+                int round = 1;
+                battle(player, enemy, round);
             }
             catch (const std::exception& e) {
                 std::cout << "Ошибка: " << e.what() << "\n";
+            }
+        }
+        else if (choice == 2) {
+            std::shared_ptr<Hero> player;
+            std::shared_ptr<Hero> enemy;
+            int round = 1;
+            if (loadGame(player, enemy, round)) {
+                try {
+                    battle(player, enemy, round);
+                }
+                catch (const std::exception& e) {
+                    std::cout << "Ошибка: " << e.what() << "\n";
+                }
             }
         }
         else if (choice == 0) {

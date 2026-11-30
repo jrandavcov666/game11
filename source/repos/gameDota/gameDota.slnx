@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="gameDota/gameDota.vcxproj" Id="512d7eb5-6869-41f7-9990-c92dd11cb102" />
+</Solution>
